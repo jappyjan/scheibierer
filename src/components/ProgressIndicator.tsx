@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { Loader2 } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 
 interface ProgressIndicatorProps {
   progress?: number | null;
@@ -19,7 +19,7 @@ export function ProgressIndicator({
   if (typeof progress !== "number" || infinite) {
     return (
       <div className="flex items-center justify-center">
-        <Loader2 className="h-8 w-8 text-blue-500 animate-spin" />
+        <LoaderCircle className="h-8 w-8 text-blue-500 animate-spin" />
         <span className="ml-2">{label}</span>
       </div>
     );

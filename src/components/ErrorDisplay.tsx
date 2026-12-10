@@ -1,5 +1,5 @@
 import React from "react";
-import { AlertCircle, RotateCcw as RetryIcon } from "lucide-react";
+import { CircleAlert, RotateCcw as RetryIcon } from "lucide-react";
 
 interface ErrorDisplayProps {
   errorMessage: string;
@@ -16,7 +16,7 @@ export function ErrorDisplay({
     <div className="rounded-lg bg-white p-6 shadow">
       <div className="rounded-lg bg-red-50 p-4">
         <div className="flex items-center">
-          <AlertCircle className="h-5 w-5 text-red-400" />
+          <CircleAlert className="h-5 w-5 text-red-400" />
           <h3 className="ml-2 text-sm font-medium text-red-800">
             Fehler | Error
           </h3>
@@ -25,8 +25,9 @@ export function ErrorDisplay({
       </div>
 
       {hasRetry && (
-        <div className="sticky bottom-4 mt-4 flex justify-end">
+        <div className="mt-4 flex justify-end">
           <button
+            type="button"
             onClick={onRetry}
             className="group flex items-center rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
           >

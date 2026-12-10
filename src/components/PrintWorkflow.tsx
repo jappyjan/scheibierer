@@ -1,39 +1,61 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
-  Upload as UploadIcon,
+  Box as PreviewIcon,
+  LogOut,
   Printer as PrinterIcon,
+  Send,
   Settings as SettingsIcon,
+  Upload as UploadIcon,
 } from "lucide-react";
-import { FileUpload } from "@/components/FileUpload";
+import { FileUpload, type SelectedModel } from "@/components/FileUpload";
 import { PrintSettings } from "@/components/PrintSettings";
 import { ProgressIndicator } from "@/components/ProgressIndicator";
 import { SuccessModal } from "@/components/SuccessModal";
 import { CollapsiblePanel } from "@/components/CollapsiblePanel";
-import { handleFileUpload } from "../services/printerService";
+import { discardSlicedJob, printSlicedJob, sliceFiles } from "@/lib/api-client";
 import { ErrorDisplay } from "./ErrorDisplay";
 import { PrinterSelector } from "./PrinterSelector";
-import { PrinterWithModelDefinition } from "@/types/printer";
+import type {
+  PrinterWithModelDefinition,
+  SliceJobSummary,
+} from "@/types/printer";
+
+// three.js is only loaded once a preview is shown.
+const ToolpathPreview = dynamic(() => import("./ToolpathPreview"), {
+  ssr: false,
+  loading: () => (
+    <ProgressIndicator infinite label="Lade 3D-Ansicht | Loading 3D view…" />
+  ),
+});
 
 type StepName =
   | "choose_file"
   | "choose_printer"
   | "settings"
-  | "slice_file"
+  | "slicing"
+  | "preview"
+  | "uploading"
   | "success";
 
 const ONE_MB = 1000000;
 const HUGE_FILE_SIZE = 30 * ONE_MB;
+const MAX_QUANTITY = 50;
 
-export function PrintWorkflow() {
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+export function PrintWorkflow({
+  showLogout = false,
+}: {
+  showLogout?: boolean;
+}) {
+  const [models, setModels] = useState<SelectedModel[]>([]);
   const [nozzleSize, setNozzleSize] = useState<number | null>(null);
   const [processConfigFile, setProcessConfigFile] = useState<string | null>(
-    null
+    null,
   );
   const [filamentConfigFile, setFilamentConfigFile] = useState<string | null>(
-    null
+    null,
   );
   const [buildPlateType, setBuildPlateType] = useState<string | null>(null);
   const [needsSupports, setNeedsSupports] = useState(false);
@@ -41,89 +63,148 @@ export function PrintWorkflow() {
   const [slicingProgress, setSlicingProgress] = useState(0);
   const [activeStep, setActiveStep] = useState<StepName>("choose_file");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryAction, setRetryAction] = useState<"slice" | "print" | null>(
+    null,
+  );
   const [isHugeFile, setIsHugeFile] = useState(false);
   const [selectedPrinter, setSelectedPrinter] =
     useState<PrinterWithModelDefinition | null>(null);
-  const [slicedFileNames, setSlicedFileNames] = useState<string[] | null>(null);
+  const [job, setJob] = useState<SliceJobSummary | null>(null);
+  const [uploadedFileNames, setUploadedFileNames] = useState<string[] | null>(
+    null,
+  );
+  const jobRef = useRef<SliceJobSummary | null>(null);
 
-  const handleFileSelect = useCallback((file: File) => {
-    setSelectedFile(file);
-    setActiveStep("choose_printer");
+  const isBusy = activeStep === "slicing" || activeStep === "uploading";
+  const totalObjects = models.reduce((sum, model) => sum + model.quantity, 0);
+
+  const discardJob = useCallback(() => {
+    const current = jobRef.current;
+    jobRef.current = null;
+    setJob(null);
+    if (current) discardSlicedJob(current.jobId).catch(() => undefined);
   }, []);
+
+  // Clean up the sliced job on the server when leaving the page.
+  useEffect(() => {
+    const onPageHide = () => {
+      if (jobRef.current)
+        discardSlicedJob(jobRef.current.jobId).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, []);
+
+  const handleModelsChange = useCallback(
+    (next: SelectedModel[]) => {
+      setModels(next);
+      discardJob();
+    },
+    [discardJob],
+  );
 
   const handlePrinterSelect = useCallback(
     (printer: PrinterWithModelDefinition) => {
       setSelectedPrinter(printer);
+      setNozzleSize((current) =>
+        current !== null && printer.availableNozzleSizes.includes(current)
+          ? current
+          : (printer.availableNozzleSizes[0] ?? null),
+      );
+      setBuildPlateType(printer.defaultBuildPlate ?? null);
+      setProcessConfigFile(null);
+      setFilamentConfigFile(null);
+      discardJob();
       setActiveStep("settings");
     },
-    []
+    [discardJob],
   );
 
-  const startPrint = useCallback(async () => {
-    setActiveStep("slice_file");
+  const handleNozzleSizeChange = useCallback((size: number | null) => {
+    setNozzleSize(size);
+    setProcessConfigFile(null);
+    setFilamentConfigFile(null);
+  }, []);
 
-    setSlicedFileNames(null);
+  const withSettingsChange =
+    <T,>(setter: (value: T) => void) =>
+    (value: T) => {
+      setter(value);
+      discardJob();
+    };
 
-    let fakeProgressInterval: NodeJS.Timeout | null = null;
+  const startSlicing = useCallback(async () => {
+    if (
+      !selectedPrinter ||
+      !nozzleSize ||
+      !processConfigFile ||
+      !filamentConfigFile
+    ) {
+      return;
+    }
+    discardJob();
+    setActiveStep("slicing");
+    setErrorMessage(null);
+    setRetryAction(null);
+    setSlicingProgress(1);
+    setIsHugeFile(models.some((model) => model.file.size > HUGE_FILE_SIZE));
+
+    let fakeProgressTimer: ReturnType<typeof setTimeout> | null = null;
+    const MAX_PROGRESS = 95;
+    const increaseProgress = () => {
+      fakeProgressTimer = setTimeout(() => {
+        setSlicingProgress((current) =>
+          Math.min(
+            MAX_PROGRESS,
+            current + Math.random() * (MAX_PROGRESS - current) * 0.1,
+          ),
+        );
+        increaseProgress();
+      }, Math.random() * 1000);
+    };
+    increaseProgress();
 
     try {
-      setSlicingProgress(1);
-      setErrorMessage(null);
-
-      setIsHugeFile(selectedFile!.size > HUGE_FILE_SIZE);
-
       const formData = new FormData();
-      formData.set("file", selectedFile!);
-
-      formData.set("printer_manufacturer", selectedPrinter!.manufacturer);
-      formData.set("printer_model", selectedPrinter!.model);
-      formData.set("printer_name", selectedPrinter!.name);
-
-      formData.set("settings_nozzleSize", nozzleSize!.toString());
-      formData.set("settings_processConfigFile", processConfigFile!);
-      formData.set("settings_filamentConfigFile", filamentConfigFile!);
+      for (const model of models) {
+        formData.append("files", model.file);
+        formData.append("quantities", String(model.quantity));
+      }
+      formData.set("printer_manufacturer", selectedPrinter.manufacturer);
+      formData.set("printer_model", selectedPrinter.model);
+      formData.set("printer_name", selectedPrinter.name);
+      formData.set("settings_nozzleSize", nozzleSize.toString());
+      formData.set("settings_processConfigFile", processConfigFile);
+      formData.set("settings_filamentConfigFile", filamentConfigFile);
       formData.set("settings_needsSupports", needsSupports.toString());
-      formData.set("settings_buildPlateType", buildPlateType!);
+      if (buildPlateType)
+        formData.set("settings_buildPlateType", buildPlateType);
       formData.set("settings_autoOrient", autoOrient.toString());
 
-      const MAX_PROGRESS = 95;
-      const increaseProgress = () => {
-        fakeProgressInterval = setTimeout(() => {
-          setSlicingProgress((current) => {
-            const increment = Math.random() * (MAX_PROGRESS - current) * 0.1;
-            const newProgress = current + increment;
-            return newProgress >= MAX_PROGRESS ? MAX_PROGRESS : newProgress;
-          });
-          increaseProgress();
-        }, Math.random() * 1000);
-      };
-
-      increaseProgress();
-
-      const response = await handleFileUpload(formData);
+      const response = await sliceFiles(formData);
       if (response.status !== "success") {
         setErrorMessage(response.error);
+        setRetryAction("slice");
+        setActiveStep("settings");
         return;
       }
-
-      console.log(response);
-      const { fileNames } = response.data;
-
-      setSlicedFileNames(fileNames);
-
-      clearTimeout(fakeProgressInterval!);
+      jobRef.current = response.data;
+      setJob(response.data);
       setSlicingProgress(100);
-
-      setActiveStep("success");
+      setActiveStep("preview");
     } catch (error) {
-      setErrorMessage((error as Error).message);
+      setErrorMessage(
+        (error as Error).message ||
+          "Verbindung fehlgeschlagen | Connection failed",
+      );
+      setRetryAction("slice");
+      setActiveStep("settings");
     } finally {
-      if (fakeProgressInterval) {
-        clearTimeout(fakeProgressInterval);
-      }
+      if (fakeProgressTimer) clearTimeout(fakeProgressTimer);
+      setSlicingProgress(0);
     }
   }, [
-    selectedFile,
+    models,
     selectedPrinter,
     nozzleSize,
     processConfigFile,
@@ -131,70 +212,130 @@ export function PrintWorkflow() {
     needsSupports,
     buildPlateType,
     autoOrient,
+    discardJob,
   ]);
 
-  const onSubmit: React.FormEventHandler<HTMLFormElement> = useCallback(
-    async (event) => {
-      event.preventDefault();
-
-      startPrint();
-    },
-    [startPrint]
-  );
+  const sendToPrinter = useCallback(async () => {
+    const current = jobRef.current;
+    if (!current) return;
+    setActiveStep("uploading");
+    setErrorMessage(null);
+    setRetryAction(null);
+    try {
+      const response = await printSlicedJob(current.jobId);
+      if (response.status !== "success") {
+        setErrorMessage(response.error);
+        setRetryAction("print");
+        setActiveStep("preview");
+        return;
+      }
+      jobRef.current = null;
+      setUploadedFileNames(response.data.fileNames);
+      setActiveStep("success");
+    } catch (error) {
+      setErrorMessage((error as Error).message);
+      setRetryAction("print");
+      setActiveStep("preview");
+    }
+  }, []);
 
   const resetWorkflow = useCallback(() => {
+    discardJob();
     setActiveStep("choose_file");
     setSlicingProgress(0);
     setSelectedPrinter(null);
     setNozzleSize(null);
     setProcessConfigFile(null);
     setFilamentConfigFile(null);
+    setBuildPlateType(null);
     setNeedsSupports(false);
     setAutoOrient(true);
     setIsHugeFile(false);
-    setSelectedFile(null);
+    setModels([]);
     setErrorMessage(null);
-  }, []);
+    setRetryAction(null);
+    setUploadedFileNames(null);
+  }, [discardJob]);
+
+  const filesTitle =
+    models.length === 0
+      ? "Modelle hochladen | Upload models"
+      : models.length === 1
+        ? `${models[0].file.name}${models[0].quantity > 1 ? ` ×${models[0].quantity}` : ""}`
+        : `${models.length} Dateien, ${totalObjects} Objekte | ${models.length} files, ${totalObjects} objects`;
+
+  const canSlice =
+    !!nozzleSize &&
+    !!processConfigFile &&
+    !!filamentConfigFile &&
+    !!selectedPrinter &&
+    models.length > 0 &&
+    totalObjects <= MAX_QUANTITY;
 
   return (
-    <div className="min-h-screen flex flex-col bg-gray-50">
-      <form onSubmit={onSubmit} className="flex-grow py-8">
-        <div className="mx-auto max-w-3xl px-4">
-          <div className="mb-8 flex items-center gap-3">
-            <PrinterIcon className="h-8 w-8 text-blue-600" />
-            <h1 className="text-2xl font-bold text-gray-900">
+    <div className="flex min-h-dvh flex-col bg-gray-50">
+      <main className="grow py-4 sm:py-8">
+        <div className="mx-auto max-w-3xl px-3 sm:px-4">
+          <div className="mb-4 flex items-center gap-3 sm:mb-8">
+            <PrinterIcon className="h-7 w-7 text-blue-600 sm:h-8 sm:w-8" />
+            <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">
               Scheibierer 4000
             </h1>
+            {showLogout && (
+              <form method="post" action="/api/auth/logout" className="ml-auto">
+                <button
+                  type="submit"
+                  className="flex h-10 items-center gap-1.5 rounded-md px-3 text-sm text-gray-600 hover:bg-gray-100"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span className="hidden sm:inline">Abmelden | Log out</span>
+                  <span className="sr-only sm:hidden">Log out</span>
+                </button>
+              </form>
+            )}
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-4 sm:space-y-6">
             <CollapsiblePanel
-              title={
-                selectedFile
-                  ? selectedFile.name
-                  : "STL Datei hochladen | Upload STL File"
-              }
+              title={filesTitle}
               icon={UploadIcon}
               isOpen={activeStep === "choose_file"}
+              disabled={isBusy}
               onToggle={() => setActiveStep("choose_file")}
             >
-              <FileUpload onFileSelect={handleFileSelect} />
-              {selectedFile && (
-                <p className="mt-2 text-sm text-gray-600">
-                  Gewählte Date | Selected file: {selectedFile.name}
+              <FileUpload
+                models={models}
+                onChange={handleModelsChange}
+                maxQuantity={MAX_QUANTITY}
+              />
+              {totalObjects > MAX_QUANTITY && (
+                <p className="mt-2 text-sm text-red-600">
+                  Maximal {MAX_QUANTITY} Objekte | At most {MAX_QUANTITY}{" "}
+                  objects
                 </p>
               )}
+              <button
+                type="button"
+                disabled={models.length === 0 || totalObjects > MAX_QUANTITY}
+                onClick={() =>
+                  setActiveStep(selectedPrinter ? "settings" : "choose_printer")
+                }
+                className="mt-4 w-full rounded-md bg-blue-600 px-4 py-3 text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                Weiter | Continue
+              </button>
             </CollapsiblePanel>
 
-            {selectedFile && (
+            {models.length > 0 && (
               <CollapsiblePanel
                 title={
                   selectedPrinter
-                    ? selectedPrinter.name
-                    : "Drucker auswählen | Select Printer"
+                    ? `${selectedPrinter.name} (${selectedPrinter.manufacturer} ${selectedPrinter.model})`
+                    : "Drucker auswählen | Select printer"
                 }
                 icon={PrinterIcon}
                 isOpen={activeStep === "choose_printer"}
+                disabled={isBusy}
                 onToggle={() => setActiveStep("choose_printer")}
               >
                 <PrinterSelector
@@ -204,11 +345,12 @@ export function PrintWorkflow() {
               </CollapsiblePanel>
             )}
 
-            {selectedPrinter !== null && (
+            {selectedPrinter !== null && models.length > 0 && (
               <CollapsiblePanel
-                title="Druck Einstellungen | Print Settings"
+                title="Druckeinstellungen | Print settings"
                 icon={SettingsIcon}
                 isOpen={activeStep === "settings"}
+                disabled={isBusy}
                 onToggle={() => setActiveStep("settings")}
               >
                 <PrintSettings
@@ -218,32 +360,34 @@ export function PrintWorkflow() {
                   needsSupports={needsSupports}
                   buildPlateType={buildPlateType}
                   autoOrient={autoOrient}
-                  onNozzleSizeChange={setNozzleSize}
-                  onProcessConfigFileChange={setProcessConfigFile}
-                  onFilamentConfigFileChange={setFilamentConfigFile}
-                  onNeedsSupportsChange={setNeedsSupports}
-                  onBuildPlateTypeChange={setBuildPlateType}
-                  onAutoOrientChange={setAutoOrient}
+                  onNozzleSizeChange={withSettingsChange(
+                    handleNozzleSizeChange,
+                  )}
+                  onProcessConfigFileChange={withSettingsChange(
+                    setProcessConfigFile,
+                  )}
+                  onFilamentConfigFileChange={withSettingsChange(
+                    setFilamentConfigFile,
+                  )}
+                  onNeedsSupportsChange={withSettingsChange(setNeedsSupports)}
+                  onBuildPlateTypeChange={withSettingsChange(setBuildPlateType)}
+                  onAutoOrientChange={withSettingsChange(setAutoOrient)}
                   selectedPrinter={selectedPrinter}
                 />
 
                 <button
-                  disabled={
-                    !nozzleSize ||
-                    !processConfigFile ||
-                    !filamentConfigFile ||
-                    !selectedPrinter
-                  }
-                  type="submit"
-                  className="mt-6 w-full rounded-md bg-blue-600 px-4 py-2 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
+                  disabled={!canSlice}
+                  type="button"
+                  onClick={startSlicing}
+                  className="mt-6 w-full rounded-md bg-blue-600 px-4 py-3 text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50"
                 >
-                  Hochladen und Verarbeiten | Upload and Process
+                  Slicen & Vorschau | Slice & preview
                 </button>
               </CollapsiblePanel>
             )}
 
-            {slicingProgress > 0 && (
-              <div className="rounded-lg bg-white p-6 shadow">
+            {activeStep === "slicing" && (
+              <div className="rounded-lg bg-white p-6 shadow-sm">
                 <ProgressIndicator
                   progress={slicingProgress}
                   infinite={isHugeFile}
@@ -252,16 +396,60 @@ export function PrintWorkflow() {
               </div>
             )}
 
+            {job &&
+              (activeStep === "preview" || activeStep === "uploading") && (
+                <CollapsiblePanel
+                  title="Vorschau | Preview"
+                  icon={PreviewIcon}
+                  isOpen
+                  onToggle={() => undefined}
+                >
+                  <ToolpathPreview
+                    key={job.jobId}
+                    jobId={job.jobId}
+                    plates={job.plates}
+                  />
+                  <p className="mt-3 text-xs text-gray-500">
+                    Ziehen zum Drehen, zwei Finger zum Zoomen/Verschieben. |
+                    Drag to rotate, pinch / two fingers to zoom and pan.
+                  </p>
+                  <div className="sticky bottom-0 -mx-4 mt-4 flex gap-3 border-t border-gray-100 bg-white px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:p-0">
+                    <button
+                      type="button"
+                      disabled={activeStep === "uploading"}
+                      onClick={() => {
+                        discardJob();
+                        setActiveStep("settings");
+                      }}
+                      className="flex-1 rounded-md border border-gray-300 px-4 py-3 text-gray-700 disabled:opacity-50"
+                    >
+                      Zurück | Back
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeStep === "uploading"}
+                      onClick={sendToPrinter}
+                      className="flex flex-2 items-center justify-center gap-2 rounded-md bg-green-600 px-4 py-3 font-medium text-white hover:bg-green-700 disabled:opacity-60"
+                    >
+                      <Send className="h-4 w-4" />
+                      {activeStep === "uploading"
+                        ? "Sende… | Sending…"
+                        : "An Drucker senden | Send to printer"}
+                    </button>
+                  </div>
+                </CollapsiblePanel>
+              )}
+
             {errorMessage && (
               <ErrorDisplay
                 errorMessage={errorMessage}
-                onRetry={startPrint}
-                hasRetry={activeStep === "slice_file"}
+                onRetry={retryAction === "print" ? sendToPrinter : startSlicing}
+                hasRetry={retryAction !== null}
               />
             )}
           </div>
         </div>
-      </form>
+      </main>
 
       <footer className="py-8">
         <div className="mx-auto max-w-3xl px-4 text-center text-sm text-gray-600">
@@ -305,7 +493,7 @@ export function PrintWorkflow() {
       <SuccessModal
         isOpen={activeStep === "success"}
         onClose={resetWorkflow}
-        fileNames={slicedFileNames ?? []}
+        fileNames={uploadedFileNames ?? []}
       />
     </div>
   );

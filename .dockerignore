@@ -1,0 +1,11 @@
+.git
+.github
+.next
+node_modules
+tmp
+slicer-configs
+slicer-configs.zip
+.env*
+*.log
+Dockerfile
+docker-compose.yaml

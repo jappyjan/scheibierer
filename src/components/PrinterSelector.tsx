@@ -34,17 +34,11 @@ export function PrinterSelector({
         selectedPrinter?.name === printer.name
       );
     },
-    [selectedPrinter]
+    [selectedPrinter],
   );
 
   const onClick = useCallback(
     (printer: PrinterWithModelDefinition, popupIsConfirmed = false) => {
-      console.log("click", {
-        printer,
-        popupIsConfirmed,
-        onSelect: printer?.popups?.onSelect,
-      });
-
       if (!popupIsConfirmed && printer.popups?.onSelect) {
         setPopupTitle(printer.popups.onSelect.title);
         setPopupDescription(printer.popups.onSelect.description);
@@ -54,7 +48,7 @@ export function PrinterSelector({
       }
       onPrinterSelect(printer);
     },
-    [onPrinterSelect]
+    [onPrinterSelect],
   );
 
   const onPopupContinue = useCallback(() => {
@@ -89,19 +83,20 @@ export function PrinterSelector({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
         {printers.map((printer) => (
           <button
             key={`${printer.manufacturer}-${printer.model}-${printer.name}`}
             onClick={() => onClick(printer)}
-            className={`relative group rounded-lg border-2 p-4 transition-all duration-200 hover:shadow-md ${
+            className={`relative group rounded-lg border-2 p-2 text-left sm:p-4 transition-all duration-200 hover:shadow-md ${
               isSelected(printer)
                 ? "border-blue-500 bg-blue-50"
                 : "border-gray-200 hover:border-blue-200"
             }`}
             type="button"
           >
-            <div className="aspect-video w-full mb-4 overflow-hidden rounded-md bg-gray-100">
+            <div className="aspect-video w-full mb-2 sm:mb-4 overflow-hidden rounded-md bg-gray-100">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={printer.imagePath}
                 alt={`${printer.manufacturer} ${printer.model}`}

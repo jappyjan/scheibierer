@@ -1,4 +1,4 @@
-import { LOG_LEVEL, AVAILABLE_LOG_LEVELS } from "./config";
+import { LOG_LEVEL, type AVAILABLE_LOG_LEVELS } from "./config";
 
 const levelToIntMap: Record<AVAILABLE_LOG_LEVELS, number> = {
   debug: 3,

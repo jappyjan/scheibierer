@@ -1,4 +1,3 @@
-version: "3.8"
 services:
   app:
     image: ghcr.io/jappyjan/fablab-slicer:latest
@@ -9,6 +8,21 @@ services:
       - ./slicer-configs:/app/slicer-configs:ro
     environment:
       - NODE_ENV=production
+      # Password protection: everyone needs this password to use the slicer.
+      # Leave unset to allow access without a login (e.g. on a closed LAN).
+      # - ACCESS_PASSWORD=change-me
+      # - SESSION_SECRET=<long random string>   # optional, signs login cookies
+      # - SESSION_TTL_HOURS=12
+      # Behind a reverse proxy that does not forward the Host header:
+      # - ALLOWED_ORIGINS=https://slicer.example.org
+      # Optional limits (defaults shown)
+      # - MAX_FILE_SIZE_MB=100
+      # - MAX_FILES=20
+      # - MAX_REQUEST_BODY_MB=300
+      # - MAX_TOTAL_INSTANCES=50
+      # - SLICE_TIMEOUT_SECONDS=600
+      # - MAX_CONCURRENT_SLICES=2
+      # - JOB_TTL_MINUTES=60
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:3000/"]
       interval: 30s

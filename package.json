@@ -1,38 +1,42 @@
 {
   "name": "fablab-slicer",
   "description": "A simple UI for OrcaSlicer, designed for FabLabs and 3D printing beginners.",
-  "version": "0.1.0",
-  "private": false,
+  "version": "0.2.0",
+  "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start --port ${PORT-3000}",
-    "lint": "next lint",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --no-warnings --import ./scripts/ts-loader.mjs --test tests/*.test.ts",
     "docker:build": "docker build -t fablab-slicer .",
-    "docker:run": "docker run --rm --name fablab-slicer -p 8080:8080 -v $(pwd)/slicer-configs:/app/slicer-configs -e LOG_LEVEL=debug fablab-slicer",
-    "docker:shell": "docker run --rm -it --name fablab-slicer-shell -p 8080:8080 -v $(pwd)/slicer-configs:/app/slicer-configs -e LOG_LEVEL=debug --entrypoint /bin/sh fablab-slicer"
+    "docker:run": "docker run --rm --name fablab-slicer -p 3000:3000 -v $(pwd)/slicer-configs:/app/slicer-configs:ro -e LOG_LEVEL=debug fablab-slicer",
+    "docker:shell": "docker run --rm -it --name fablab-slicer-shell -p 3000:3000 -v $(pwd)/slicer-configs:/app/slicer-configs:ro -e LOG_LEVEL=debug --entrypoint /bin/sh fablab-slicer",
+    "printer-fingerprint": "node scripts/printer-fingerprint.mjs"
+  },
+  "engines": {
+    "node": ">=20.9.0"
   },
   "dependencies": {
-    "@types/node": "^20.11.24",
-    "@types/react": "^18.2.61",
-    "@types/react-dom": "^18.2.19",
-    "autoprefixer": "^10.4.18",
-    "basic-ftp": "^5.0.5",
-    "lodash": "^4.17.21",
-    "lucide-react": "^0.344.0",
-    "nanoid": "^5.0.9",
-    "next": "14.1.0",
-    "postcss": "^8.4.35",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "tailwindcss": "^3.4.1",
-    "typescript": "^5.3.3",
-    "zod": "^3.24.1"
+    "basic-ftp": "^6.2.4",
+    "lucide-react": "^1.70.0",
+    "next": "16.4.6",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/ftp": "^0.3.36",
-    "@types/lodash": "^4.17.14",
-    "eslint": "9.17.0",
-    "eslint-config-next": "15.1.4"
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "eslint": "^10.14.0",
+    "eslint-config-next": "16.4.6",
+    "postcss": "^8.5.32",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
   }
 }

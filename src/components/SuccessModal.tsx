@@ -1,5 +1,5 @@
 import React from "react";
-import { CheckCircle, X } from "lucide-react";
+import { CircleCheck, X } from "lucide-react";
 
 interface SuccessModalProps {
   isOpen: boolean;
@@ -15,39 +15,57 @@ export function SuccessModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg p-6 max-w-sm w-full mx-4 relative animate-modal-appear">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="success-title"
+    >
+      <div className="animate-modal-appear relative w-full max-w-sm rounded-lg bg-white p-6">
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 text-gray-400 hover:text-gray-600"
+          className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center text-gray-400 hover:text-gray-600"
+          aria-label="Schließen | Close"
         >
           <X className="h-5 w-5" />
         </button>
 
         <div className="flex flex-col items-center">
-          <div className="mb-4 relative">
-            <div className="absolute inset-0 bg-green-100 rounded-full scale-150 animate-pulse" />
-            <CheckCircle className="h-12 w-12 text-green-500 relative animate-success-check" />
+          <div className="relative mb-4">
+            <div className="absolute inset-0 scale-150 animate-pulse rounded-full bg-green-100" />
+            <CircleCheck className="animate-success-check relative h-12 w-12 text-green-500" />
           </div>
 
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">Success!</h3>
+          <h3
+            id="success-title"
+            className="mb-2 text-lg font-semibold text-gray-900"
+          >
+            Erfolg! | Success!
+          </h3>
           <p className="text-center text-gray-600">
-            Ihre Datei wurde erfolgreich verarbeitet und hochgeladen. Sie können
-            jetzt den Druck von der Druckeroberfläche starten.
+            Deine Datei wurde verarbeitet und hochgeladen. Du kannst den Druck
+            jetzt am Drucker starten.
           </p>
-          <p className="text-center text-gray-600">
-            Your file has been successfully processed and uploaded. You can now
-            start the print from your printer's interface.
+          <p className="mt-2 text-center text-sm text-gray-500">
+            Your file has been processed and uploaded. You can now start the
+            print from the printer&apos;s interface.
           </p>
-          <p className="text-center text-gray-600 mt-4">
-            <b>Dateiname(n) auf Drucker | File Name(s) on Printer:</b>
-            <br />
-            <ul>
+          <div className="mt-4 w-full text-center text-gray-600">
+            <b>Dateiname(n) auf Drucker | File name(s) on printer:</b>
+            <ul className="mt-1 break-all text-sm">
               {fileNames.map((fileName) => (
                 <li key={fileName}>{fileName}</li>
               ))}
             </ul>
-          </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-6 w-full rounded-md bg-blue-600 px-4 py-3 text-white hover:bg-blue-700"
+          >
+            Neuer Druck | New print
+          </button>
         </div>
       </div>
     </div>

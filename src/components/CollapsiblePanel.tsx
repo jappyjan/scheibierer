@@ -1,11 +1,12 @@
 import React from "react";
-import { ChevronDown, ChevronUp, LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronUp, type LucideIcon } from "lucide-react";
 
 interface CollapsiblePanelProps {
   title: string;
   icon: LucideIcon;
   isOpen: boolean;
   onToggle: () => void;
+  disabled?: boolean;
   children: React.ReactNode;
 }
 
@@ -14,35 +15,34 @@ export function CollapsiblePanel({
   icon: PanelIcon,
   isOpen,
   onToggle,
+  disabled,
   children,
 }: CollapsiblePanelProps) {
   return (
-    <div className="rounded-lg bg-white shadow">
+    <section className="rounded-lg bg-white shadow-sm">
       <button
         type="button"
+        disabled={disabled}
+        aria-expanded={isOpen}
         onClick={(e) => {
           e.preventDefault();
-          e.stopPropagation();
           onToggle();
         }}
-        className="w-full px-6 py-4 flex items-center justify-between text-left"
+        className="flex w-full items-center gap-3 px-4 py-4 text-left sm:px-6"
       >
-        <PanelIcon className="h-5 w-5" />
-        <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
-        {isOpen ? (
-          <ChevronUp className="h-5 w-5 text-gray-400" />
-        ) : (
-          <ChevronDown className="h-5 w-5 text-gray-400" />
-        )}
+        <PanelIcon className="h-5 w-5 shrink-0 text-blue-600" />
+        <h2 className="min-w-0 flex-1 truncate text-base font-semibold text-gray-900 sm:text-lg">
+          {title}
+        </h2>
+        {!disabled &&
+          (isOpen ? (
+            <ChevronUp className="h-5 w-5 shrink-0 text-gray-400" />
+          ) : (
+            <ChevronDown className="h-5 w-5 shrink-0 text-gray-400" />
+          ))}
       </button>
 
-      <div
-        className={`px-6 overflow-hidden transition-all duration-200 ease-in-out ${
-          isOpen ? "pb-6 max-h-[1000px]" : "max-h-0"
-        }`}
-      >
-        {children}
-      </div>
-    </div>
+      {isOpen && <div className="px-4 pb-5 sm:px-6 sm:pb-6">{children}</div>}
+    </section>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useMemo } from "react";
 import { usePrinterConfigs } from "@/hooks/printer-configs";
 import { ProgressIndicator } from "./ProgressIndicator";
 import { PrinterWithModelDefinition } from "@/types/printer";
@@ -41,32 +41,8 @@ export function PrintSettings({
   } = usePrinterConfigs(
     selectedPrinter.manufacturer,
     selectedPrinter.model,
-    nozzleSize
+    nozzleSize,
   );
-
-  useEffect(() => {
-    if (nozzleSize !== null && nozzleSize !== undefined) {
-      return;
-    }
-
-    onNozzleSizeChange(selectedPrinter.availableNozzleSizes[0]);
-  }, [selectedPrinter]);
-
-  useEffect(() => {
-    onProcessConfigFileChange(null);
-    onFilamentConfigFileChange(null);
-  }, [nozzleSize]);
-
-  useEffect(() => {
-    onBuildPlateTypeChange(selectedPrinter.defaultBuildPlate);
-
-    const newPrinterHasSelectedNozzleSize =
-      nozzleSize && selectedPrinter.availableNozzleSizes.includes(nozzleSize);
-
-    if (!newPrinterHasSelectedNozzleSize) {
-      onNozzleSizeChange(selectedPrinter.availableNozzleSizes[0] ?? null);
-    }
-  }, [selectedPrinter]);
 
   const matchingFilamentConfigs = useMemo(() => {
     const filamentConfigs = configs?.filament ?? [];
@@ -75,7 +51,7 @@ export function PrintSettings({
         return true;
       }
       return selectedPrinter.availableMaterials.some((material) =>
-        config.name.toLowerCase().includes(material.toLowerCase())
+        config.name.toLowerCase().includes(material.toLowerCase()),
       );
     });
   }, [configs, selectedPrinter]);
@@ -99,7 +75,7 @@ export function PrintSettings({
             <select
               value={nozzleSize ?? ""}
               onChange={(e) => onNozzleSizeChange(parseFloat(e.target.value))}
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500"
+              className="mt-1 block h-11 w-full rounded-md border border-gray-300 bg-white px-3 shadow-sm focus:border-blue-500 focus:ring-blue-500"
             >
               {selectedPrinter.availableNozzleSizes.map((size) => (
                 <option key={size} value={size}>
@@ -119,8 +95,8 @@ export function PrintSettings({
             </label>
             <select
               value={buildPlateType ?? ""}
-              onChange={(e) => onBuildPlateTypeChange(e.target.value as any)}
-              className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500"
+              onChange={(e) => onBuildPlateTypeChange(e.target.value)}
+              className="mt-1 block h-11 w-full rounded-md border border-gray-300 bg-white px-3 shadow-sm focus:border-blue-500 focus:ring-blue-500"
             >
               {!buildPlateType && (
                 <option disabled value="">
@@ -144,8 +120,8 @@ export function PrintSettings({
           </label>
           <select
             value={processConfigFile ?? ""}
-            onChange={(e) => onProcessConfigFileChange(e.target.value as any)}
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500"
+            onChange={(e) => onProcessConfigFileChange(e.target.value)}
+            className="mt-1 block h-11 w-full rounded-md border border-gray-300 bg-white px-3 shadow-sm focus:border-blue-500 focus:ring-blue-500"
           >
             {!processConfigFile && (
               <option disabled value="">
@@ -166,8 +142,8 @@ export function PrintSettings({
           </label>
           <select
             value={filamentConfigFile ?? ""}
-            onChange={(e) => onFilamentConfigFileChange(e.target.value as any)}
-            className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500"
+            onChange={(e) => onFilamentConfigFileChange(e.target.value)}
+            className="mt-1 block h-11 w-full rounded-md border border-gray-300 bg-white px-3 shadow-sm focus:border-blue-500 focus:ring-blue-500"
           >
             {!filamentConfigFile && (
               <option disabled value="">
@@ -183,12 +159,12 @@ export function PrintSettings({
         </div>
 
         <div>
-          <label className="flex items-center gap-2">
+          <label className="flex min-h-11 items-center gap-3">
             <input
               type="checkbox"
               checked={needsSupports}
               onChange={(e) => onNeedsSupportsChange(e.target.checked)}
-              className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              className="h-5 w-5 rounded border-gray-300 accent-blue-600"
             />
             <span className="text-sm font-medium text-gray-700">
               Unterstützungen generieren | Generate Supports
@@ -197,12 +173,12 @@ export function PrintSettings({
         </div>
 
         <div>
-          <label className="flex items-center gap-2">
+          <label className="flex min-h-11 items-center gap-3">
             <input
               type="checkbox"
               checked={autoOrient}
               onChange={(e) => onAutoOrientChange(e.target.checked)}
-              className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+              className="h-5 w-5 rounded border-gray-300 accent-blue-600"
             />
             <span className="text-sm font-medium text-gray-700">
               Automatisch Ausrichten | Auto Orient
