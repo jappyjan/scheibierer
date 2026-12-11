@@ -22,10 +22,6 @@ function isSupported(file: File) {
   return ACCEPTED_EXTENSIONS.some((extension) => name.endsWith(extension));
 }
 
-function is3mf(file: File) {
-  return file.name.toLowerCase().endsWith(".3mf");
-}
-
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
@@ -41,7 +37,6 @@ export function FileUpload({
   const inputId = useId();
   const [isDragging, setIsDragging] = useState(false);
   const [rejected, setRejected] = useState<string[]>([]);
-  const [rejected3mf, setRejected3mf] = useState<string[]>([]);
 
   const addFiles = useCallback(
     (fileList: FileList | null) => {
@@ -50,20 +45,8 @@ export function FileUpload({
       const notSupported = files
         .filter((file) => !isSupported(file))
         .map((file) => file.name);
-      // The slicer accepts only one .3mf project per job.
-      let has3mf = models.some((model) => is3mf(model.file));
-      const extra3mf: string[] = [];
-      const accepted = files.filter(isSupported).filter((file) => {
-        if (!is3mf(file)) return true;
-        if (has3mf) {
-          extra3mf.push(file.name);
-          return false;
-        }
-        has3mf = true;
-        return true;
-      });
+      const accepted = files.filter(isSupported);
       setRejected(notSupported);
-      setRejected3mf(extra3mf);
       if (accepted.length === 0) return;
       onChange([
         ...models,
@@ -88,7 +71,6 @@ export function FileUpload({
   };
 
   const remove = (id: string) => {
-    setRejected3mf([]);
     onChange(models.filter((model) => model.id !== id));
   };
 
@@ -118,7 +100,8 @@ export function FileUpload({
         </p>
         <p className="mt-1 text-sm text-gray-500">
           Drag & drop .STL / .3MF files here, or tap to choose. Multiple files
-          are possible.
+          are possible. From .3MF files only the objects are used, not their
+          settings.
         </p>
         <input
           id={inputId}
@@ -136,13 +119,6 @@ export function FileUpload({
       {rejected.length > 0 && (
         <p className="text-sm text-red-600">
           Nicht unterstützt | Not supported: {rejected.join(", ")}
-        </p>
-      )}
-
-      {rejected3mf.length > 0 && (
-        <p className="text-sm text-red-600">
-          Nur eine .3mf Datei pro Druck möglich | Only one .3mf file per print:{" "}
-          {rejected3mf.join(", ")}
         </p>
       )}
 
@@ -165,48 +141,41 @@ export function FileUpload({
                   {formatSize(model.file.size)}
                 </p>
               </div>
-              {is3mf(model.file) ? (
-                <span className="text-xs text-gray-500">
-                  Projekt: Anzahl im Projekt festlegen | Project: set copies
-                  inside the 3MF
-                </span>
-              ) : (
-                <div
-                  className="flex items-center gap-1"
-                  aria-label="Anzahl | Quantity"
+              <div
+                className="flex items-center gap-1"
+                aria-label="Anzahl | Quantity"
+              >
+                <button
+                  type="button"
+                  onClick={() => setQuantity(model.id, model.quantity - 1)}
+                  disabled={model.quantity <= 1}
+                  className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-300 text-gray-700 disabled:opacity-40"
+                  aria-label="Weniger | Fewer"
                 >
-                  <button
-                    type="button"
-                    onClick={() => setQuantity(model.id, model.quantity - 1)}
-                    disabled={model.quantity <= 1}
-                    className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-300 text-gray-700 disabled:opacity-40"
-                    aria-label="Weniger | Fewer"
-                  >
-                    <Minus className="h-4 w-4" />
-                  </button>
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={maxQuantity}
-                    value={model.quantity}
-                    onChange={(e) =>
-                      setQuantity(model.id, Number(e.target.value) || 1)
-                    }
-                    className="h-10 w-14 rounded-md border border-gray-300 text-center"
-                    aria-label={`Anzahl | Quantity ${model.file.name}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setQuantity(model.id, model.quantity + 1)}
-                    disabled={model.quantity >= maxQuantity}
-                    className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-300 text-gray-700 disabled:opacity-40"
-                    aria-label="Mehr | More"
-                  >
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
+                  <Minus className="h-4 w-4" />
+                </button>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={maxQuantity}
+                  value={model.quantity}
+                  onChange={(e) =>
+                    setQuantity(model.id, Number(e.target.value) || 1)
+                  }
+                  className="h-10 w-14 rounded-md border border-gray-300 text-center"
+                  aria-label={`Anzahl | Quantity ${model.file.name}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setQuantity(model.id, model.quantity + 1)}
+                  disabled={model.quantity >= maxQuantity}
+                  className="flex h-10 w-10 items-center justify-center rounded-md border border-gray-300 text-gray-700 disabled:opacity-40"
+                  aria-label="Mehr | More"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => remove(model.id)}

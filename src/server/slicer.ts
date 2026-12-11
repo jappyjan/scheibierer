@@ -6,6 +6,7 @@ import { Console } from "../utils/console";
 import {
   MAX_CONCURRENT_SLICES,
   MAX_QUEUED_SLICES,
+  MAX_TOTAL_INSTANCES,
   SLICE_TIMEOUT_SECONDS,
   SLICER_EXECUTABLE_PATH,
 } from "../utils/config";
@@ -32,6 +33,7 @@ import {
   resolveProfilePath,
 } from "./printer-definitions";
 import { Limiter, runProcess } from "./process";
+import { extract3mfMeshes } from "./threemf";
 import { listZipEntries, readZipEntry } from "./zip";
 
 export type ModelExtension = ".stl" | ".3mf";
@@ -266,17 +268,34 @@ export async function sliceModels(
     throw new SlicingError("Slicer is not available on the server");
   }
 
-  const threeMfModels = models.filter(
-    (item) => getSupportedModelExtension(item.name) === ".3mf",
-  );
-  if (threeMfModels.length > 1) {
-    throw new UnsafeInputError(
-      "Only one .3mf file per print job is supported (any number of .stl files can be added).",
-    );
+  // A 3MF only contributes its objects; each becomes a plain STL so that
+  // 3MF files from any application behave exactly like STL uploads.
+  const inputs: { data: Uint8Array; quantity: number }[] = [];
+  for (const item of models) {
+    if (getSupportedModelExtension(item.name) === ".3mf") {
+      const meshes = extract3mfMeshes(
+        Buffer.from(
+          item.data.buffer,
+          item.data.byteOffset,
+          item.data.byteLength,
+        ),
+      );
+      if (meshes.length === 0) {
+        throw new UnsafeInputError(
+          "The .3mf file does not contain any printable objects",
+        );
+      }
+      for (const mesh of meshes) {
+        inputs.push({ data: mesh.stl, quantity: item.quantity });
+      }
+    } else {
+      inputs.push({ data: item.data, quantity: item.quantity });
+    }
   }
-  if (threeMfModels.some((item) => item.quantity !== 1)) {
+  const totalObjects = inputs.reduce((sum, input) => sum + input.quantity, 0);
+  if (totalObjects > MAX_TOTAL_INSTANCES) {
     throw new UnsafeInputError(
-      "Copies of .3mf projects are not supported. Duplicate the objects inside the project instead.",
+      `Too many objects (${totalObjects}, max. ${MAX_TOTAL_INSTANCES})`,
     );
   }
 
@@ -337,22 +356,13 @@ export async function sliceModels(
       await writeFile(filamentPath, JSON.stringify(filamentConfig));
 
       // Inputs get server generated names; user supplied names never reach
-      // the file system or the command line.
-      // OrcaSlicer's CLI accepts at most one 3MF, which has to be loaded
-      // first, and cannot clone objects of a 3MF. Copies of STL files are
-      // created by loading the file multiple times.
-      const ordered = [...models].sort(
-        (a, b) =>
-          Number(getSupportedModelExtension(b.name) === ".3mf") -
-          Number(getSupportedModelExtension(a.name) === ".3mf"),
-      );
+      // the file system or the command line. Copies are created by loading
+      // the file multiple times.
       const inputPaths: string[] = [];
-      for (const [i, item] of ordered.entries()) {
-        const extension = getSupportedModelExtension(item.name);
-        if (!extension) throw new UnsafeInputError("Unsupported file type");
-        const inputPath = resolveInside(dir, `input_${i + 1}${extension}`);
-        await writeFile(inputPath, item.data);
-        for (let copy = 0; copy < item.quantity; copy++)
+      for (const [i, input] of inputs.entries()) {
+        const inputPath = resolveInside(dir, `input_${i + 1}.stl`);
+        await writeFile(inputPath, input.data);
+        for (let copy = 0; copy < input.quantity; copy++)
           inputPaths.push(inputPath);
       }
 
